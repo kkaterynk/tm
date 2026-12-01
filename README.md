@@ -33,6 +33,9 @@ A modern, full-featured Trello-style task management application built with Reac
 - Toast notifications for user feedback
 - Mobile-friendly responsive layout
 
+## 🤖 ML-прогноз трудомісткості
+Текст задачі + опційна оцінка виконавця + історія команди → прогноз годин з інтервалом. Деталі, обмеження та донавчання: [docs/EFFORT.md](docs/EFFORT.md).
+
 ## 🛠️ Tech Stack
 
 ### Backend

@@ -22,11 +22,12 @@ import {
     SimpleGrid,
     Alert,
     Progress, Tooltip,
+    NumberInput,
 } from "@mantine/core"
 import { DateInput } from "@mantine/dates"
 import { IconCalendar, IconUser, IconPaperclip, IconTrash, IconPlus, IconDownload, IconX, IconPhoto, IconFileDescription, IconFileSpreadsheet, IconFileCode, IconFile, IconFileText, IconFileZip, IconAlertCircle } from "@tabler/icons-react"
 import { notifications } from "@mantine/notifications"
-import {filesApi} from "../services/api";
+import {filesApi, effortApi, EffortPrediction} from "../services/api";
 
 interface Task {
     _id: string
@@ -39,6 +40,9 @@ interface Task {
     labels?: string[]
     customLabels?: TaskLabel[]
     attachments?: TaskAttachment[]
+    estimateHours?: number
+    actualHours?: number
+    completedAt?: string
 }
 
 interface TaskLabel {
@@ -73,6 +77,8 @@ interface TaskModalProps {
     onUpdate: (taskId: string, updates: Partial<Task>) => Promise<void>
     onDelete: (taskId: string) => Promise<void>
     findMemberById: (userId: string) => BoardMember | undefined
+    /** потрібен для історії команди у прогнозі трудомісткості */
+    boardId?: string
     permissions?: {
         canEditTasks: boolean
         canManageColumns: boolean
@@ -104,6 +110,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                                                         onUpdate,
                                                         onDelete,
                                                         findMemberById,
+                                                        boardId,
                                                         permissions = { canEditTasks: true, canManageColumns: false, isAdmin: false, isOwner: false },
                                                     }) => {
     const [editedTitle, setEditedTitle] = useState("")
@@ -121,6 +128,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     const [saving, setSaving] = useState(false)
     const [deletingAttachment, setDeletingAttachment] = useState<string | null>(null)
     const [uploadError, setUploadError] = useState<string | null>(null)
+    const [editedEstimate, setEditedEstimate] = useState<number | "">("")
+    const [editedActual, setEditedActual] = useState<number | "">("")
+    const [prediction, setPrediction] = useState<EffortPrediction | null>(null)
 
     useEffect(() => {
         if (task) {
@@ -131,8 +141,37 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             setEditedLabels(task.labels || [])
             setEditedCustomLabels(task.customLabels || [])
             setAttachments(task.attachments || [])
+            setEditedEstimate(task.estimateHours ?? "")
+            setEditedActual(task.actualHours ?? "")
+            setPrediction(null)
         }
     }, [task])
+
+    // ML-прогноз трудомісткості: текст задачі - основа, оцінка виконавця - опційна (debounce 700 мс)
+    useEffect(() => {
+        if (!opened || !editedTitle.trim()) {
+            setPrediction(null)
+            return
+        }
+        let cancelled = false
+        const timer = setTimeout(async () => {
+            try {
+                const p = await effortApi.predict({
+                    title: editedTitle,
+                    description: editedDescription || undefined,
+                    estimateHours: editedEstimate === "" ? undefined : Number(editedEstimate),
+                    boardId,
+                })
+                if (!cancelled) setPrediction(p)
+            } catch {
+                if (!cancelled) setPrediction(null) // модель недоступна (503) - панель просто не показуємо
+            }
+        }, 700)
+        return () => {
+            cancelled = true
+            clearTimeout(timer)
+        }
+    }, [opened, editedTitle, editedDescription, editedEstimate, boardId])
 
     const assignee = editedAssigneeId ? findMemberById(editedAssigneeId) : undefined
     const isPastDue = editedDueDate ? editedDueDate < new Date() : false
@@ -154,6 +193,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 description: editedDescription || undefined,
                 dueDate: editedDueDate ? editedDueDate.toISOString() : undefined,
                 assigneeId: editedAssigneeId || undefined,
+                // null очищає поле на сервері (undefined просто не потрапив би в запит)
+                estimateHours: editedEstimate === "" ? (null as any) : Number(editedEstimate),
+                actualHours: editedActual === "" ? (null as any) : Number(editedActual),
                 labels: editedLabels,
                 customLabels: editedCustomLabels,
                 attachments,
@@ -441,6 +483,52 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                         disabled={!permissions.canEditTasks}
                     />
                 </SimpleGrid>
+
+                {/* Effort: executor estimate (optional), actual hours, ML prediction */}
+                <SimpleGrid cols={2}>
+                    <NumberInput
+                        label="Executor estimate (h)"
+                        description="Optional. Without it the forecast is based on the task text only"
+                        placeholder="e.g. 4"
+                        value={editedEstimate}
+                        onChange={(v) => setEditedEstimate(v === "" ? "" : Number(v))}
+                        min={0.25}
+                        step={0.5}
+                        decimalScale={2}
+                        readOnly={!permissions.canEditTasks}
+                    />
+                    <NumberInput
+                        label="Actual time spent (h)"
+                        description="Fill in when the task is done; used to evaluate and adapt the forecast"
+                        placeholder="e.g. 5"
+                        value={editedActual}
+                        onChange={(v) => setEditedActual(v === "" ? "" : Number(v))}
+                        min={0.25}
+                        step={0.5}
+                        decimalScale={2}
+                        readOnly={!permissions.canEditTasks}
+                    />
+                </SimpleGrid>
+
+                {prediction && (
+                    <Alert color={prediction.lowConfidence ? "yellow" : "blue"} icon={<IconAlertCircle size={16} />} title="ML effort forecast">
+                        <Text size="sm">
+                            ≈ <b>{prediction.p50.toFixed(1)} h</b> (80% range {prediction.p10.toFixed(1)}–{prediction.p90.toFixed(1)} h)
+                        </Text>
+                        <Text size="xs" c="dimmed">
+                            {prediction.mode === "text" && "Based on task text only."}
+                            {prediction.mode === "estimate_raw" && "Executor estimate used as is (small tasks)."}
+                            {prediction.mode === "estimate_text" && "Executor estimate adjusted using the task text."}
+                            {prediction.historyN > 0 && ` Adapted to the team history (${prediction.historyN} completed tasks).`}
+                        </Text>
+                        {prediction.lowConfidence && (
+                            <Text size="xs" mt={4}>
+                                The model recognises only {Math.round(prediction.textCoverage * 100)}% of the words in this text, so a text-only forecast is not
+                                reliable. Please add the executor estimate.
+                            </Text>
+                        )}
+                    </Alert>
+                )}
 
                 {/* Current Assignee Display */}
                 {assignee && (

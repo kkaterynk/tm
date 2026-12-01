@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString, IsMongoId } from "class-validator"
+import { IsBoolean, IsNotEmpty, IsOptional, IsString, IsMongoId } from "class-validator"
 
 export class CreateColumnDto {
   @IsNotEmpty()
@@ -8,4 +8,8 @@ export class CreateColumnDto {
   @IsNotEmpty()
   @IsMongoId()
   boardId: string
+
+  @IsOptional()
+  @IsBoolean()
+  isDone?: boolean
 }

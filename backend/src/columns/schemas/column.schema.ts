@@ -13,6 +13,10 @@ export class Column {
 
   @Prop({ default: 0 })
   position: number
+
+  /** Колонка «готово». Якщо не задано, визначається за назвою (Done/Готово/Виконано...) */
+  @Prop({ type: Boolean })
+  isDone?: boolean
 }
 
 export const ColumnSchema = SchemaFactory.createForClass(Column)

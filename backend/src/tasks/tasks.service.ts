@@ -17,6 +17,7 @@ import { NotificationsService } from "../notifications/notifications.service"
 import { BoardsService } from "../boards/boards.service"
 import { UsersService } from "../users/users.service";
 import {BoardPermission} from "../boards/schemas/board-member.schema";
+import { EffortService } from "../effort/effort.service";
 
 @Injectable()
 export class TasksService {
@@ -27,6 +28,7 @@ export class TasksService {
       private readonly usersService: UsersService,
       @Inject(forwardRef(() => NotificationsService)) private notificationsService: NotificationsService,
       @Inject(forwardRef(() => BoardsService)) private boardsService: BoardsService,
+      @Inject(forwardRef(() => EffortService)) private effortService: EffortService,
   ) {
     this.taskModel = taskModel
   }
@@ -51,6 +53,7 @@ export class TasksService {
       position: taskCount,
     })
     const savedTask = await createdTask.save()
+    await this.refreshPrediction(savedTask, column.boardId.toString())
     console.log("Created task:", savedTask)
     return savedTask
   }
@@ -109,6 +112,17 @@ export class TasksService {
       task.dueDate = updateTaskDto.dueDate
     }
 
+    const effortInputChanged =
+        (updateTaskDto.title !== undefined) || (updateTaskDto.description !== undefined) || (updateTaskDto.estimateHours !== undefined)
+
+    if (updateTaskDto.estimateHours !== undefined) {
+      task.estimateHours = updateTaskDto.estimateHours
+    }
+
+    if (updateTaskDto.actualHours !== undefined) {
+      task.actualHours = updateTaskDto.actualHours
+    }
+
     if (updateTaskDto.attachments !== undefined) {
       task.attachments = updateTaskDto.attachments.map((attachment) => ({
         ...attachment,
@@ -151,6 +165,15 @@ export class TasksService {
       task.assigneeId = new Types.ObjectId(updateTaskDto.assigneeId)
     }
 
+    const currentColumn = await this.columnsService.findOne(task.columnId.toString(), userId)
+    if (updateTaskDto.actualHours !== undefined && !task.completedAt && this.effortService.isDoneColumn(currentColumn)) {
+      task.completedAt = new Date()
+    }
+    // прогноз «заморожується» після завершення задачі - інакше тіньова оцінка якості була б нечесною
+    if (effortInputChanged && !task.completedAt) {
+      await this.refreshPrediction(task, currentColumn.boardId.toString(), false)
+    }
+
     const updatedTask = await task.save()
     console.log("Updated task:", updatedTask)
     return updatedTask
@@ -175,7 +198,7 @@ export class TasksService {
     task.position = moveTaskDto.position
 
     return task.save()*/
-    await this.columnsService.findOne(columnId, userId)
+    const targetColumn = await this.columnsService.findOne(columnId, userId)
 
     const sourceColumnId = task.columnId.toString()
     const targetColumnId = columnId
@@ -186,6 +209,12 @@ export class TasksService {
     if (sourceColumnId !== targetColumnId) {
       // Update task's column
       task.columnId = columnId as any
+      // Завершення: потрапляння в колонку «готово» фіксує момент; вихід із неї - скидає
+      if (this.effortService.isDoneColumn(targetColumn)) {
+        if (!task.completedAt) task.completedAt = new Date()
+      } else {
+        task.completedAt = undefined
+      }
 
       // Get all tasks in the target column
       const targetColumnTasks = await this.taskModel.find({ columnId: targetColumnId }).sort({ position: 1 }).exec()
@@ -258,6 +287,21 @@ export class TasksService {
 
     console.log("Task removed successfully")
     return task
+  }
+
+  /** Рахує й зберігає прогноз ML для задачі. Збій моделі ніколи не ламає створення/редагування задачі. */
+  private async refreshPrediction(task: TaskDocument, boardId: string, persist = true): Promise<void> {
+    if (!this.effortService.available) return
+    try {
+      task.effortPrediction = await this.effortService.predict(
+          { title: task.title, description: task.description, estimateHours: task.estimateHours },
+          boardId,
+      )
+      task.markModified("effortPrediction")
+      if (persist) await task.save()
+    } catch (error) {
+      console.error(`Effort prediction failed for task ${task._id}:`, (error as Error).message)
+    }
   }
 
   private async normalizePositions(columnId: string): Promise<void> {

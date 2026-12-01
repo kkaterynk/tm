@@ -80,6 +80,9 @@ interface Task {
   labels?: string[]
   customLabels?: TaskLabel[]
   attachments?: TaskAttachment[]
+  estimateHours?: number
+  actualHours?: number
+  completedAt?: string
 }
 
 interface BoardMember {
@@ -985,6 +988,7 @@ export const BoardPage: React.FC = () => {
             onUpdate={handleUpdateTask}
             onDelete={handleDeleteTask}
             findMemberById={findMemberById}
+            boardId={id}
         />
 
         {/* Permission Management Modal - Only show if user is owner */}

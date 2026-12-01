@@ -7,9 +7,10 @@ import { ColumnsModule } from "../columns/columns.module"
 import {BoardsModule} from "../boards/boards.module";
 import {NotificationsModule} from "../notifications/notifications.module";
 import {UsersModule} from "../users/users.module";
+import {EffortModule} from "../effort/effort.module";
 
 @Module({
-  imports: [MongooseModule.forFeature([{ name: Task.name, schema: TaskSchema }]), forwardRef(() => BoardsModule), forwardRef(() => ColumnsModule), forwardRef(() => NotificationsModule), UsersModule],
+  imports: [MongooseModule.forFeature([{ name: Task.name, schema: TaskSchema }]), forwardRef(() => BoardsModule), forwardRef(() => ColumnsModule), forwardRef(() => NotificationsModule), UsersModule, forwardRef(() => EffortModule)],
   controllers: [TasksController],
   providers: [TasksService],
   exports: [TasksService],

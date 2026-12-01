@@ -58,6 +58,22 @@ export class Task {
 
   @Prop([TaskAttachment])
   attachments: TaskAttachment[]
+
+  /** Оцінка виконавця, години (необов'язкова) */
+  @Prop({ type: Number, min: 0 })
+  estimateHours?: number
+
+  /** Фактичні витрати, години (вносяться при завершенні) */
+  @Prop({ type: Number, min: 0 })
+  actualHours?: number
+
+  /** Момент потрапляння у колонку «готово» */
+  @Prop({ type: Date })
+  completedAt?: Date
+
+  /** Останній прогноз ML до завершення задачі (знімок для тіньової оцінки якості) */
+  @Prop({ type: Object })
+  effortPrediction?: Record<string, any>
 }
 
 export const TaskSchema = SchemaFactory.createForClass(Task)

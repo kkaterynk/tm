@@ -6,6 +6,7 @@ import {
   IsDateString,
   IsArray,
   IsNumber,
+  Min,
   ValidateNested
 } from "class-validator"
 import {Type} from "class-transformer";
@@ -72,4 +73,14 @@ export class CreateTaskDto {
   @ValidateNested({ each: true })
   @Type(() => TaskAttachment)
   attachments?: TaskAttachment[]
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  estimateHours?: number
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  actualHours?: number
 }

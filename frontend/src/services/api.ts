@@ -128,7 +128,7 @@ export const tasksApi = {
     const response = await api.post("/tasks", data)
     return response.data
   },
-  update: async (id: string, data: { title?: string; description?: string }) => {
+  update: async (id: string, data: Record<string, any>) => {
     const response = await api.patch(`/tasks/${id}`, data)
     return response.data
   },
@@ -138,6 +138,31 @@ export const tasksApi = {
   },
   move: async (id: string, data: { columnId: string; position: number }) => {
     const response = await api.patch(`/tasks/${id}/move`, data)
+    return response.data
+  },
+}
+
+// Effort prediction API (ML)
+export interface EffortPrediction {
+  mode: "text" | "estimate_raw" | "estimate_text"
+  p10: number
+  p50: number
+  p80: number
+  p90: number
+  historyShift: number
+  historyN: number
+  textCoverage: number
+  lowConfidence: boolean
+  modelVersion: string
+}
+
+export const effortApi = {
+  predict: async (data: { title: string; description?: string; estimateHours?: number; boardId?: string }): Promise<EffortPrediction> => {
+    const response = await api.post("/effort/predict", data)
+    return response.data
+  },
+  evaluation: async (boardId: string) => {
+    const response = await api.get(`/effort/evaluation?boardId=${boardId}`)
     return response.data
   },
 }
