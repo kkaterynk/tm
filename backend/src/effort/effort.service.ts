@@ -1,3 +1,4 @@
+import { idVariants, idVariantsMany } from "../common/id-variants"
 import { Injectable, Logger, OnModuleInit, ServiceUnavailableException } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config"
 import { InjectModel } from "@nestjs/mongoose"
@@ -100,11 +101,11 @@ export class EffortService implements OnModuleInit {
    * Залишок = log1p(факт) − μ без історії, збережений у момент прогнозу (effortPrediction.muLog).
    */
   async historyBundle(boardId: string, assigneeIds: string[] = []): Promise<{ team: number[]; person: Record<string, number[]> }> {
-    const cols = await this.columnModel.find({ boardId: new Types.ObjectId(boardId) }, { _id: 1 }).lean().exec()
+    const cols = await this.columnModel.find({ boardId: { $in: idVariants(boardId) } }, { _id: 1 }).lean().exec()
     if (cols.length === 0) return { team: [], person: {} }
     const w = 30
     const base = {
-      columnId: { $in: cols.map((c) => c._id) },
+      columnId: { $in: idVariantsMany(cols.map((c) => c._id)) },
       completedAt: { $ne: null },
       actualHours: { $gt: 0 },
       "effortPrediction.modelVersion": this.version,
@@ -123,7 +124,7 @@ export class EffortService implements OnModuleInit {
     const team = await fetch({})
     const person: Record<string, number[]> = {}
     for (const id of new Set(assigneeIds.filter((x) => x && Types.ObjectId.isValid(x)))) {
-      person[id] = await fetch({ completedBy: new Types.ObjectId(id) })
+      person[id] = await fetch({ completedBy: { $in: idVariants(id) } })
     }
     return { team, person }
   }
@@ -189,10 +190,10 @@ export class EffortService implements OnModuleInit {
 
   /** Тіньова оцінка якості на завершених задачах дошки: модель проти сирої оцінки виконавця. */
   async evaluation(boardId: string) {
-    const cols = await this.columnModel.find({ boardId: new Types.ObjectId(boardId) }, { _id: 1 }).lean().exec()
+    const cols = await this.columnModel.find({ boardId: { $in: idVariants(boardId) } }, { _id: 1 }).lean().exec()
     // лише прогнози ПОТОЧНОЇ версії моделі: метрики різних версій не змішуються; решту лише рахуємо
     const all: any[] = await this.taskModel
-      .find({ columnId: { $in: cols.map((c) => c._id) }, completedAt: { $ne: null }, actualHours: { $gt: 0 }, effortPrediction: { $ne: null } })
+      .find({ columnId: { $in: idVariantsMany(cols.map((c) => c._id)) }, completedAt: { $ne: null }, actualHours: { $gt: 0 }, effortPrediction: { $ne: null } })
       .select({ actualHours: 1, estimateHours: 1, effortPrediction: 1 })
       .lean()
       .exec()

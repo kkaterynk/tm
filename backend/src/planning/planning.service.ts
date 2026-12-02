@@ -9,6 +9,7 @@ import { TasksService } from "../tasks/tasks.service"
 import { EffortService } from "../effort/effort.service"
 import { MemberProfile, MemberProfileDocument } from "./schemas/member-profile.schema"
 import { ApplyPlanDto, PlanRequestDto, SaveProfileDto } from "./dto/planning.dto"
+import { idVariants, idVariantsMany } from "../common/id-variants"
 import { dateAfterWorkdays, PlanMember, PlanTask, solvePlan, validatePlan, workdaysInclusive } from "./core/planner"
 
 const DEFAULT_CAPACITY_H_PER_WEEK = 30
@@ -84,9 +85,9 @@ export class PlanningService {
     for (const p of team) if (!p.hasProfile) warnings.push(`${p.name}: профіль не задано - використано місткість ${DEFAULT_CAPACITY_H_PER_WEEK} год/тиждень і порожні компетенції`)
 
     // відкриті задачі дошки
-    const cols = await this.columnModel.find({ boardId: new Types.ObjectId(dto.boardId) }).lean().exec()
+    const cols = await this.columnModel.find({ boardId: { $in: idVariants(dto.boardId) } }).lean().exec()
     const openCols = cols.filter((c: any) => !this.effortService.isDoneColumn(c))
-    const open = await this.taskModel.find({ columnId: { $in: openCols.map((c: any) => c._id) } }).exec()
+    const open = await this.taskModel.find({ columnId: { $in: idVariantsMany(openCols.map((c: any) => c._id)) } }).exec()
     let candidates = open.filter((t) => (scope === "all_open" ? true : !t.assigneeId))
     if (dto.taskIds?.length) candidates = candidates.filter((t) => dto.taskIds!.includes(t._id.toString()))
     const candidateIds = new Set(candidates.map((t) => t._id.toString()))
@@ -211,7 +212,7 @@ export class PlanningService {
     if (!owner && !perms.includes(BoardPermission.EDIT_TASKS) && !perms.includes(BoardPermission.ADMIN)) throw new ForbiddenException("Немає права призначати задачі")
     const members = await this.boardsService.getBoardMembers(dto.boardId, userId)
     const memberIds = new Set(members.map((m) => m.userId.toString()))
-    const cols = await this.columnModel.find({ boardId: new Types.ObjectId(dto.boardId) }, { _id: 1 }).lean().exec()
+    const cols = await this.columnModel.find({ boardId: { $in: idVariants(dto.boardId) } }, { _id: 1 }).lean().exec()
     const colIds = new Set(cols.map((c: any) => c._id.toString()))
     const applied: string[] = []
     const failed: { taskId: string; reason: string }[] = []

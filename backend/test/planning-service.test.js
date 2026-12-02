@@ -10,7 +10,7 @@ const root = path.join(__dirname, "..")
 const out = path.join(root, "dist", "planning-svc")
 try {
   execFileSync("tsc", ["--ignoreConfig", "--target", "ES2020", "--module", "commonjs", "--skipLibCheck", "--experimentalDecorators", "--emitDecoratorMetadata", "--outDir", out,
-    path.join(root, "src/planning/planning.service.ts")], { stdio: "ignore" })
+    path.join(root, "src/planning/planning.service.ts"), path.join(root, "src/common/id-variants.ts")], { stdio: "ignore" })
 } catch (e) { /* tsc повідомляє про нерозв'язані зовнішні імпорти - це очікувано, емісія відбувається */ }
 
 class ObjectId { constructor(v) { this.v = String(v) } toString() { return this.v } static isValid() { return true } }
@@ -33,17 +33,31 @@ const { PlanningService } = require(path.join(out, "planning/planning.service.js
 const planningDtoOk = true
 
 const id = (s) => new ObjectId(s)
-const mkQuery = (rows) => ({ lean: () => ({ exec: async () => rows }), exec: async () => rows })
+// Мінімальний Mongo-матчер зі СТРОГОЮ типізацією: рядок != ObjectId (як у справжній БД для Mixed-полів)
+const same = (a, b) => (a instanceof ObjectId && b instanceof ObjectId ? a.v === b.v : typeof a === typeof b && a === b)
+const matchVal = (v, cond) => {
+  if (cond && typeof cond === "object" && !(cond instanceof ObjectId)) {
+    if ("$in" in cond) return cond.$in.some((c) => same(v, c))
+    return true
+  }
+  return same(v, cond)
+}
+const matches = (doc, filter = {}) => Object.entries(filter).every(([k, c]) => matchVal(doc[k], c))
+const mkQuery = (rows, filter) => {
+  const out = filter ? rows.filter((r) => matches(r, filter)) : rows
+  return { lean: () => ({ exec: async () => out }), exec: async () => out }
+}
 function build({ tasks, profiles, effortAvailable = true, hoursFor }) {
-  const cols = [{ _id: id("c-todo"), title: "To Do" }, { _id: id("c-done"), title: "Done" }]
+  // як у БД: _id - ObjectId, boardId - рядок
+  const cols = [{ _id: id("c-todo"), boardId: "b1", title: "To Do" }, { _id: id("c-done"), boardId: "b1", title: "Done" }, { _id: id("c-other"), boardId: "OTHER", title: "To Do" }]
   const members = [
     { userId: id("u1"), name: "Анна", email: "a@x" },
     { userId: id("u2"), name: "Борис", email: "b@x" },
   ]
   const updated = []
   const svc = new PlanningService(
-    { find: () => mkQuery(tasks), findById: (tid) => mkQuery(tasks.find((t) => t._id.toString() === tid)) },
-    { find: () => mkQuery(cols) },
+    { find: (f) => mkQuery(tasks, f), findById: (tid) => mkQuery(tasks.find((t) => t._id.toString() === tid)) },
+    { find: (f) => mkQuery(cols, f) },
     { find: () => mkQuery(profiles), updateOne: () => ({ exec: async () => ({}) }) },
     { findOne: async () => ({ title: "Board" }), getBoardMembers: async () => members, getMemberPermissions: async () => ["edit_tasks"], isOwner: async () => false },
     { update: async (tid, dto) => updated.push([tid, dto.assigneeId]) },
@@ -56,7 +70,7 @@ function build({ tasks, profiles, effortAvailable = true, hoursFor }) {
   )
   return { svc, updated }
 }
-const T = (n, extra = {}) => ({ _id: id(n), title: n, description: "", columnId: id("c-todo"), priority: 2, requiredSkills: [], ...extra })
+const T = (n, extra = {}) => ({ _id: id(n), title: n, description: "", columnId: "c-todo", priority: 2, requiredSkills: [], ...extra })
 const prof = (u, cap, skills = []) => ({ userId: id(u), capacityHoursPerWeek: cap, skills })
 
 test("план: компетенції, місткість, зміни виконавця, відсутній профіль, пропуск без оцінки", async () => {
@@ -80,7 +94,7 @@ test("план: компетенції, місткість, зміни вико�
 })
 
 test("scope=all_open переплановує призначені; навантаження тоді нульове", async () => {
-  const tasks = [T("a", { assigneeId: id("u1") }), T("b", { assigneeId: id("u1") })]
+  const tasks = [T("a", { assigneeId: id("u1") }), T("b", { assigneeId: "u1" })]
   const { svc } = build({ tasks, profiles: [prof("u1", 40), prof("u2", 40)], hoursFor: () => 8 })
   const plan = await svc.plan({ boardId: "b1", horizonDays: 5, scope: "all_open" }, "u1")
   assert.strictEqual(plan.assignments.length, 2)
@@ -112,4 +126,62 @@ test("p80 планує обережніше (більше годин)", async ()
   const p50 = await svc.plan({ boardId: "b1" }, "u1")
   const p80 = await svc.plan({ boardId: "b1", effortQuantile: "p80" }, "u1")
   assert.ok(p80.assignments[0].hours > p50.assignments[0].hours)
+})
+
+const { idVariants, idVariantsMany } = (() => {
+  const o2 = path.join(root, "dist", "planning-svc", "common", "id-variants.js")
+  return require(o2)
+})()
+
+test("idVariants: рядок і ObjectId, без дублів", () => {
+  assert.deepStrictEqual(idVariants("x1").map((v) => (v instanceof ObjectId ? "oid:" + v.v : v)), ["x1", "oid:x1"])
+  assert.deepStrictEqual(idVariants(id("x1")).map((v) => (v instanceof ObjectId ? "oid:" + v.v : v)), ["x1", "oid:x1"])
+  assert.strictEqual(idVariantsMany(["a", id("a"), "b"]).length, 4)
+  assert.deepStrictEqual(idVariants(undefined), [])
+})
+
+test("регресія: пошук лише за ObjectId не знаходить рядкові зв'язки (мок суворий), а планувальник знаходить", async () => {
+  const cols = [{ _id: id("c1"), boardId: "b1" }]
+  assert.strictEqual((await mkQuery(cols, { boardId: id("b1") }).exec()).length, 0, "старий запит: 0 колонок")
+  assert.strictEqual((await mkQuery(cols, { boardId: { $in: idVariants("b1") } }).exec()).length, 1, "новий запит: знаходить")
+})
+
+const SCEN = () => ({
+  tasks: [
+    T("task1", { requiredSkills: [{ skill: "backend", minLevel: 3 }] }),                                   // без виконавця
+    T("task2", { assigneeId: "u2", requiredSkills: [{ skill: "devops", minLevel: 2 }] }),                  // призначена, компетенції нікого немає
+  ],
+  profiles: [prof("u1", 40, [{ name: "backend", level: 4 }]), prof("u2", 40, [{ name: "frontend", level: 4 }])],
+})
+
+test("«Лише без виконавця»: враховується task1, не 0 / 0", async () => {
+  const { tasks, profiles } = SCEN()
+  const { svc } = build({ tasks, profiles, hoursFor: () => 6 })
+  const plan = await svc.plan({ boardId: "b1", scope: "unassigned" }, "u1")
+  assert.deepStrictEqual(plan.assignments.map((a) => [a.title, a.assigneeId]), [["task1", "u1"]])
+  assert.strictEqual(plan.assignments.length + plan.unassigned.length, 1)
+})
+
+test("«Перепланувати всі відкриті»: обидві задачі, task2 нерозподілена з причиною", async () => {
+  const { tasks, profiles } = SCEN()
+  const { svc } = build({ tasks, profiles, hoursFor: () => 6 })
+  const plan = await svc.plan({ boardId: "b1", scope: "all_open" }, "u1")
+  assert.strictEqual(plan.assignments.length + plan.unassigned.length, 2)
+  assert.deepStrictEqual(plan.assignments.map((a) => a.title), ["task1"])
+  assert.deepStrictEqual(plan.unassigned.map((u) => [u.title, u.reason]), [["task2", "no_eligible_member"]])
+})
+
+test("задачі іншої дошки та колонки Done не потрапляють у план", async () => {
+  const tasks = [T("mine"), T("foreign", { columnId: "c-other" }), T("finished", { columnId: "c-done" })]
+  const { svc } = build({ tasks, profiles: [prof("u1", 40), prof("u2", 40)], hoursFor: () => 2 })
+  const plan = await svc.plan({ boardId: "b1" }, "u1")
+  assert.deepStrictEqual(plan.assignments.map((a) => a.title), ["mine"])
+})
+
+test("apply працює з рядковими columnId", async () => {
+  const tasks = [T("a")]
+  const { svc, updated } = build({ tasks, profiles: [], hoursFor: () => 1 })
+  const r = await svc.apply({ boardId: "b1", assignments: [{ taskId: "a", assigneeId: "u2" }] }, "u1")
+  assert.deepStrictEqual(r.applied, ["a"])
+  assert.deepStrictEqual(updated, [["a", "u2"]])
 })

@@ -191,7 +191,7 @@ export const planningApi = {
     const response = await api.post("/planning/plan", data)
     return response.data
   },
-  apply: async (boardId: string, assignments: { taskId: string; assigneeId: string }[]): Promise<{ applied: string[]; failed: { taskId: string; error: string }[] }> => {
+  apply: async (boardId: string, assignments: { taskId: string; assigneeId: string }[]): Promise<{ applied: string[]; failed: { taskId: string; reason: string }[] }> => {
     const response = await api.post("/planning/apply", { boardId, assignments })
     return response.data
   },
