@@ -108,7 +108,7 @@ test("модель недоступна: лише оцінки виконавц�
   const plan = await svc.plan({ boardId: "b1" }, "u1")
   assert.deepStrictEqual(plan.skipped.map((s) => s.title), ["without"])
   assert.strictEqual(plan.assignments[0].hours, 5)
-  assert.ok(plan.warnings.some((w) => w.includes("недоступна")))
+  assert.ok(plan.warnings.some((w) => w.includes("unavailable")))
 })
 
 test("apply: призначає лише учасникам дошки і повідомляє про помилки", async () => {

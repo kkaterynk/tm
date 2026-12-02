@@ -50,7 +50,7 @@ export class EffortService implements OnModuleInit {
 
   async onModuleInit() {
     if (this.config.get<string>("EFFORT_ENABLED") === "false") {
-      this.logger.log("Прогноз трудомісткості вимкнено (EFFORT_ENABLED=false)")
+      this.logger.log("Effort forecasting is disabled (EFFORT_ENABLED=false)")
       return
     }
     const configured = this.config.get<string>("EFFORT_MODEL_PATH") || "models/effort-model.json"
@@ -70,7 +70,7 @@ export class EffortService implements OnModuleInit {
       this.logger.log(`Модель прогнозу завантажено (${this.version}): корпус ${this.predictor.info.corpus}, експертних ${this.predictor.info.expert}`)
     } catch (e) {
       this.predictor = null
-      this.logger.error(`Не вдалося завантажити модель прогнозу (для embeddings-моделі потрібен @xenova/transformers): ${(e as Error).message}`)
+      this.logger.error(`Failed to load the forecast model (an embeddings model requires @xenova/transformers): ${(e as Error).message}`)
     }
   }
 
@@ -176,7 +176,7 @@ export class EffortService implements OnModuleInit {
   }
 
   private ensure(): TieredPredictor {
-    if (!this.predictor) throw new ServiceUnavailableException("Модель прогнозу трудомісткості недоступна")
+    if (!this.predictor) throw new ServiceUnavailableException("The effort forecast model is unavailable")
     return this.predictor
   }
 
@@ -230,7 +230,7 @@ export class EffortService implements OnModuleInit {
       ...total,
       by_mode: byMode,
       excluded_other_model_versions: otherVersions,
-      note: tasks.length < 30 ? "Менше 30 завершених задач: цифри орієнтовні, висновків про якість робити не можна." : undefined,
+      note: tasks.length < 30 ? "Fewer than 30 completed tasks: figures are indicative only, no conclusions about quality can be drawn." : undefined,
     }
   }
 }

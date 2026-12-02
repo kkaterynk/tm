@@ -42,3 +42,7 @@ python ml/retrain.py --tasks effort-tasks.csv --out backend/models/effort-model.
 - `EffortService.evaluation()` враховує лише задачі з прогнозом поточної `modelVersion`; решту повертає як `excluded_other_model_versions`.
 - Опційна модель з ембедингами: `backend/models/effort-model.embeddings.json` (`EFFORT_MODEL_PATH`); вимагає `@xenova/transformers`, ідентичність ембедингів у Node не перевірена. За замовчуванням — TF-IDF (різниця MAE ≈ −0.46%, практично несуттєва).
 - Планувальник: див. `docs/PLANNING.md`.
+
+## Estimate threshold (8 h vs 4 h)
+Executor estimates up to `raw_threshold` are used as-is (rule E1); above it the text-corrected stack is applied. The threshold is a model parameter (`retrain.py --raw-threshold`, default 8).
+A cross-validation re-run on JOSSE (4329 tasks, 5 seeds, group folds) with threshold 4 instead of 8 gave: overall MAE 6.345 vs 6.326 h (+0.3%, ΔMAE 95% CI [−0.003, 0.043]), Within-2x 73.8% vs 74.6%; on the 4–8 h slice (700 tasks) MAE 3.59 vs 3.47 h and Within-2x 71.3% vs 76.1%. Estimates ≤ 4 h and > 8 h are unaffected. So lowering the threshold is not supported by the data (no significant gain, a small loss on 4–8 h estimates); the default stays 8. Results: `data/experiments/text_prior_study_t4/threshold_comparison.csv` in the research repo.

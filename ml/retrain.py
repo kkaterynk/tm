@@ -25,6 +25,7 @@ def main():
     ap.add_argument("--tasks", required=True)
     ap.add_argument("--out", default="backend/models/effort-model.json")
     ap.add_argument("--pool-corpus")
+    ap.add_argument("--raw-threshold", type=float, default=8.0, help="executor estimates <= this many hours are used as-is (rule E1); default 8, see docs/EFFORT.md")
     a = ap.parse_args()
 
     df = pd.read_csv(a.tasks).dropna(subset=["actual_hours"])
@@ -50,7 +51,7 @@ def main():
         c_groups = np.r_[pool["group"].astype(str).to_numpy(), groups]
         idx = idx + len(pool)
     big = int((est[np.isfinite(est)] > 8).sum())
-    m = TieredEffortPredictor()
+    m = TieredEffortPredictor(raw_threshold=a.raw_threshold)
     if big >= 30:
         m.fit(c_text, c_hours, c_groups, [c_text[i] for i in idx], est[idx - (len(pool) if a.pool_corpus else 0)],
               c_hours[idx], expert_corpus_idx=idx)
