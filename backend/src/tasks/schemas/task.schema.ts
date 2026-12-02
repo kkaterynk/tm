@@ -59,6 +59,14 @@ export class Task {
   @Prop([TaskAttachment])
   attachments: TaskAttachment[]
 
+  /** Пріоритет 1 (низький) .. 3 (високий) - використовується планувальником розподілу */
+  @Prop({ type: Number, min: 1, max: 3, default: 2 })
+  priority?: number
+
+  /** Необхідні компетенції: [{skill, minLevel 1..5}] - жорстка вимога планувальника */
+  @Prop({ type: [{ skill: { type: String, required: true }, minLevel: { type: Number, min: 1, max: 5, required: true }, _id: false }], default: [] })
+  requiredSkills?: { skill: string; minLevel: number }[]
+
   /** Оцінка виконавця, години (необов'язкова) */
   @Prop({ type: Number, min: 0 })
   estimateHours?: number

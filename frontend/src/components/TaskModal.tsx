@@ -43,6 +43,22 @@ interface Task {
     estimateHours?: number
     actualHours?: number
     completedAt?: string
+    priority?: number
+    requiredSkills?: { skill: string; minLevel: number }[]
+}
+
+// "backend:4, react" -> [{skill:"backend",minLevel:4},{skill:"react",minLevel:1}]
+function parseSkills(text: string): { skill: string; minLevel: number }[] {
+    return text
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .map((x) => {
+            const [name, lvl] = x.split(":").map((v) => v.trim())
+            const level = Math.min(5, Math.max(1, Math.round(Number(lvl) || 1)))
+            return { skill: name.slice(0, 40), minLevel: level }
+        })
+        .filter((r) => r.skill)
 }
 
 interface TaskLabel {
@@ -131,6 +147,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     const [editedEstimate, setEditedEstimate] = useState<number | "">("")
     const [editedActual, setEditedActual] = useState<number | "">("")
     const [prediction, setPrediction] = useState<EffortPrediction | null>(null)
+    const [editedPriority, setEditedPriority] = useState<string>("2")
+    const [editedSkills, setEditedSkills] = useState("")
 
     useEffect(() => {
         if (task) {
@@ -144,6 +162,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             setEditedEstimate(task.estimateHours ?? "")
             setEditedActual(task.actualHours ?? "")
             setPrediction(null)
+            setEditedPriority(String(task.priority ?? 2))
+            setEditedSkills((task.requiredSkills ?? []).map((r) => `${r.skill}:${r.minLevel}`).join(", "))
         }
     }, [task])
 
@@ -197,6 +217,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 // null очищає поле на сервері (undefined просто не потрапив би в запит)
                 estimateHours: editedEstimate === "" ? (null as any) : Number(editedEstimate),
                 actualHours: editedActual === "" ? (null as any) : Number(editedActual),
+                priority: Number(editedPriority),
+                requiredSkills: parseSkills(editedSkills),
                 labels: editedLabels,
                 customLabels: editedCustomLabels,
                 attachments,
@@ -507,6 +529,27 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                         min={0.25}
                         step={0.5}
                         decimalScale={2}
+                        readOnly={!permissions.canEditTasks}
+                    />
+                </SimpleGrid>
+
+                {/* Planning inputs: priority and competences required (used by the allocation optimizer) */}
+                <SimpleGrid cols={2}>
+                    <Select
+                        label="Priority"
+                        description="Weights the task in the allocation plan"
+                        data={[{ value: "1", label: "Low" }, { value: "2", label: "Normal" }, { value: "3", label: "High" }]}
+                        value={editedPriority}
+                        onChange={(v) => setEditedPriority(v ?? "2")}
+                        allowDeselect={false}
+                        readOnly={!permissions.canEditTasks}
+                    />
+                    <TextInput
+                        label="Required skills"
+                        description='"skill:min level 1–5", comma separated'
+                        placeholder="backend:4, react:3"
+                        value={editedSkills}
+                        onChange={(e) => setEditedSkills(e.currentTarget.value)}
                         readOnly={!permissions.canEditTasks}
                     />
                 </SimpleGrid>

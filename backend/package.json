@@ -8,7 +8,10 @@
     "start:dev": "ts-node src/main.ts",
     "build": "tsc",
     "seed": "ts-node src/database/seed.ts",
-    "test:effort": "tsc --ignoreConfig --target ES2020 --module commonjs --skipLibCheck --outDir dist/effort/core src/effort/core/*.ts && node --test test/effort-core.test.js"
+    "test:effort": "tsc --ignoreConfig --target ES2020 --module commonjs --skipLibCheck --outDir dist/effort/core src/effort/core/*.ts && node --test test/effort-core.test.js",
+    "test:planner": "tsc --ignoreConfig --target ES2020 --module commonjs --skipLibCheck --outDir dist/planning/core src/planning/core/*.ts && node --test test/planner.test.js",
+    "test:ml": "npm run test:effort && npm run test:planner && npm run test:planning-service",
+    "test:planning-service": "node --test test/planning-service.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.821.0",

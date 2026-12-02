@@ -17,7 +17,7 @@ export interface TieredModelJson {
   version: number
   params: { raw_threshold: number; history_k: number; history_window: number | null; history_gate: number; use_embeddings: boolean; person_k?: number }
   tfidf: TfidfRidgeJson
-  emb: unknown | null
+  emb: { kind: "embedding_ridge"; embedder_name?: string; coef: number[]; intercept: number } | null
   text_q50: number
   q_text: Quantiles
   q_est_raw: Quantiles | null
@@ -51,14 +51,32 @@ export class TieredPredictor {
 
   constructor(private readonly m: TieredModelJson) {
     if (m.type !== "TieredEffortPredictor") throw new Error("Невідомий тип моделі прогнозу")
-    if (m.emb) throw new Error("Модель з embeddings потребує Python-сервісу; у NestJS підтримується лише TF-IDF-варіант")
     this.text = new TfidfRidge(m.tfidf)
     this.info = { corpus: m.n.corpus ?? 0, expert: m.n.expert ?? 0 }
   }
 
-  /** μ (log1p-години) без історії та режим. estimate: години виконавця або null/undefined. */
-  private mu(text: string, estimate?: number | null): { mu: number; mode: EffortMode } {
+  /** true, якщо модель містить embeddings-частину: тоді в predict/residual треба передавати embedding тексту (L2-нормований MiniLM, 384). */
+  get needsEmbedding(): boolean {
+    return this.m.emb !== null && this.m.emb !== undefined
+  }
+
+  get embedderName(): string | null {
+    return this.m.emb?.embedder_name ?? null
+  }
+
+  private textLog(text: string, embedding?: ArrayLike<number> | null): number {
     const t = this.text.predictLog(text)
+    const e = this.m.emb
+    if (!e) return t
+    if (!embedding || embedding.length !== e.coef.length) throw new Error(`Модель потребує embedding довжини ${e.coef.length}`)
+    let s = e.intercept
+    for (let i = 0; i < e.coef.length; i++) s += e.coef[i] * embedding[i]
+    return 0.5 * (t + s)
+  }
+
+  /** μ (log1p-години) без історії та режим. estimate: години виконавця або null/undefined. */
+  private mu(text: string, estimate?: number | null, embedding?: ArrayLike<number> | null): { mu: number; mode: EffortMode } {
+    const t = this.textLog(text, embedding)
     if (estimate === null || estimate === undefined || !Number.isFinite(estimate)) return { mu: t + this.m.text_q50, mode: "text" }
     if (estimate <= 0) throw new Error("Оцінка має бути > 0")
     if (estimate <= this.m.params.raw_threshold + 1e-9) return { mu: Math.log1p(estimate), mode: "estimate_raw" }
@@ -97,12 +115,12 @@ export class TieredPredictor {
   }
 
   /** Залишок завершеної задачі (log1p-простір), що додається до історії команди. */
-  residual(text: string, actualHours: number, estimate?: number | null): number {
-    return Math.log1p(actualHours) - this.mu(text, estimate).mu
+  residual(text: string, actualHours: number, estimate?: number | null, embedding?: ArrayLike<number> | null): number {
+    return Math.log1p(actualHours) - this.mu(text, estimate, embedding).mu
   }
 
-  predict(text: string, estimate?: number | null, historyResiduals?: number[] | null, personResiduals?: number[] | null): EffortPrediction {
-    const { mu, mode } = this.mu(text, estimate)
+  predict(text: string, estimate?: number | null, historyResiduals?: number[] | null, personResiduals?: number[] | null, embedding?: ArrayLike<number> | null): EffortPrediction {
+    const { mu, mode } = this.mu(text, estimate, embedding)
     const delta = this.historyShift(historyResiduals, personResiduals)
     const applied = delta !== 0 && Math.expm1(mu) >= this.m.params.history_gate ? delta : 0
     const q = (mode === "text" ? this.m.q_text : mode === "estimate_raw" ? this.m.q_est_raw : this.m.q_est_text) ?? this.m.q_text

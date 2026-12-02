@@ -29,7 +29,25 @@ export class EffortService implements OnModuleInit {
     @InjectModel(Column.name) private readonly columnModel: Model<ColumnDocument>,
   ) {}
 
-  onModuleInit() {
+  private embedder: ((text: string) => Promise<number[]>) | null = null
+
+  /**
+   * Embedder для моделей з embeddings-частиною (all-MiniLM-L6-v2, mean pooling + L2-нормалізація - так отримано навчальні embeddings).
+   * Потрібен пакет @xenova/transformers (опційна залежність; модель завантажується з HuggingFace при першому запуску).
+   * ПАРИТЕТ з sentence-transformers у цьому репозиторії не перевірявся: перед використанням запустіть `npm run check:embedder`.
+   */
+  private static async loadEmbedder(): Promise<(text: string) => Promise<number[]>> {
+    // new Function - щоб tsc (commonjs) не перетворив import() на require(): пакет лише ESM
+    const dynamicImport = new Function("m", "return import(m)") as (m: string) => Promise<any>
+    const { pipeline } = await dynamicImport("@xenova/transformers")
+    const extractor = await pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2")
+    return async (text: string) => {
+      const out = await extractor(text.slice(0, 5000), { pooling: "mean", normalize: true })
+      return Array.from(out.data as Float32Array)
+    }
+  }
+
+  async onModuleInit() {
     if (this.config.get<string>("EFFORT_ENABLED") === "false") {
       this.logger.log("Прогноз трудомісткості вимкнено (EFFORT_ENABLED=false)")
       return
@@ -42,11 +60,16 @@ export class EffortService implements OnModuleInit {
     }
     try {
       const raw = readFileSync(path, "utf8")
-      this.predictor = new TieredPredictor(JSON.parse(raw) as TieredModelJson)
+      const predictor = new TieredPredictor(JSON.parse(raw) as TieredModelJson)
+      if (predictor.needsEmbedding) {
+        this.embedder = await EffortService.loadEmbedder()
+      }
+      this.predictor = predictor
       this.version = createHash("sha1").update(raw).digest("hex").slice(0, 10)
       this.logger.log(`Модель прогнозу завантажено (${this.version}): корпус ${this.predictor.info.corpus}, експертних ${this.predictor.info.expert}`)
     } catch (e) {
-      this.logger.error(`Не вдалося завантажити модель прогнозу: ${(e as Error).message}`)
+      this.predictor = null
+      this.logger.error(`Не вдалося завантажити модель прогнозу (для embeddings-моделі потрібен @xenova/transformers): ${(e as Error).message}`)
     }
   }
 
@@ -72,13 +95,13 @@ export class EffortService implements OnModuleInit {
   }
 
   /**
-   * Залишки (log1p) останніх завершених задач: team - усієї дошки, person - лише цього виконавця (за completedBy);
+   * Залишки (log1p) останніх завершених задач: team - усієї дошки, person[userId] - лише цього виконавця (за completedBy);
    * від найстарішої до найновішої, окреме вікно 30 для кожного. Лише з тієї ж версії моделі.
    * Залишок = log1p(факт) − μ без історії, збережений у момент прогнозу (effortPrediction.muLog).
    */
-  async historyResiduals(boardId: string, assigneeId?: string): Promise<{ team: number[]; person: number[] }> {
+  async historyBundle(boardId: string, assigneeIds: string[] = []): Promise<{ team: number[]; person: Record<string, number[]> }> {
     const cols = await this.columnModel.find({ boardId: new Types.ObjectId(boardId) }, { _id: 1 }).lean().exec()
-    if (cols.length === 0) return { team: [], person: [] }
+    if (cols.length === 0) return { team: [], person: {} }
     const w = 30
     const base = {
       columnId: { $in: cols.map((c) => c._id) },
@@ -98,8 +121,57 @@ export class EffortService implements OnModuleInit {
       return tasks.reverse().map((t: any) => Math.log1p(t.actualHours) - t.effortPrediction.muLog)
     }
     const team = await fetch({})
-    const person = assigneeId && Types.ObjectId.isValid(assigneeId) ? await fetch({ completedBy: new Types.ObjectId(assigneeId) }) : []
+    const person: Record<string, number[]> = {}
+    for (const id of new Set(assigneeIds.filter((x) => x && Types.ObjectId.isValid(x)))) {
+      person[id] = await fetch({ completedBy: new Types.ObjectId(id) })
+    }
     return { team, person }
+  }
+
+  async historyResiduals(boardId: string, assigneeId?: string): Promise<{ team: number[]; person: number[] }> {
+    const b = await this.historyBundle(boardId, assigneeId ? [assigneeId] : [])
+    return { team: b.team, person: assigneeId ? b.person[assigneeId] ?? [] : [] }
+  }
+
+  private async embed(text: string): Promise<number[] | null> {
+    return this.predictor?.needsEmbedding && this.embedder ? this.embedder(text) : null
+  }
+
+  /**
+   * Прогноз годин для кожної пари (задача, виконавець) для планувальника: історія завантажується один раз на дошку,
+   * embedding - один раз на задачу. Повертає map taskId -> userId -> EffortPrediction.
+   */
+  async predictMatrix(
+    boardId: string,
+    tasks: { id: string; title: string; description?: string; estimateHours?: number | null }[],
+    userIds: string[],
+  ): Promise<Map<string, Map<string, EffortPrediction>>> {
+    const p = this.ensure()
+    const h = await this.historyBundle(boardId, userIds)
+    const out = new Map<string, Map<string, EffortPrediction>>()
+    for (const t of tasks) {
+      const text = EffortService.textOf(t.title, t.description)
+      const emb = await this.embed(text)
+      const row = new Map<string, EffortPrediction>()
+      for (const u of userIds) row.set(u, p.predict(text, t.estimateHours ?? null, h.team, h.person[u] ?? [], emb))
+      out.set(t.id, row)
+    }
+    return out
+  }
+
+  /** Прогноз для кожної задачі її власним виконавцем (поточне навантаження): item.assigneeId береться з задачі. */
+  async predictPairs(
+    boardId: string,
+    items: { id: string; title: string; description?: string; estimateHours?: number | null; assigneeId: string }[],
+  ): Promise<Map<string, EffortPrediction>> {
+    const p = this.ensure()
+    const h = await this.historyBundle(boardId, items.map((x) => x.assigneeId))
+    const out = new Map<string, EffortPrediction>()
+    for (const t of items) {
+      const text = EffortService.textOf(t.title, t.description)
+      out.set(t.id, p.predict(text, t.estimateHours ?? null, h.team, h.person[t.assigneeId] ?? [], await this.embed(text)))
+    }
+    return out
   }
 
   private ensure(): TieredPredictor {
@@ -110,18 +182,26 @@ export class EffortService implements OnModuleInit {
   async predict(input: { title: string; description?: string; estimateHours?: number | null }, boardId?: string, assigneeId?: string): Promise<StoredPrediction> {
     const p = this.ensure()
     const h = boardId ? await this.historyResiduals(boardId, assigneeId) : { team: [], person: [] }
-    const out = p.predict(EffortService.textOf(input.title, input.description), input.estimateHours ?? null, h.team, h.person)
+    const text = EffortService.textOf(input.title, input.description)
+    const out = p.predict(text, input.estimateHours ?? null, h.team, h.person, await this.embed(text))
     return { ...out, modelVersion: this.version, predictedAt: new Date(), estimateUsed: input.estimateHours ?? null }
   }
 
   /** Тіньова оцінка якості на завершених задачах дошки: модель проти сирої оцінки виконавця. */
   async evaluation(boardId: string) {
     const cols = await this.columnModel.find({ boardId: new Types.ObjectId(boardId) }, { _id: 1 }).lean().exec()
-    const tasks: any[] = await this.taskModel
+    // лише прогнози ПОТОЧНОЇ версії моделі: метрики різних версій не змішуються; решту лише рахуємо
+    const all: any[] = await this.taskModel
       .find({ columnId: { $in: cols.map((c) => c._id) }, completedAt: { $ne: null }, actualHours: { $gt: 0 }, effortPrediction: { $ne: null } })
       .select({ actualHours: 1, estimateHours: 1, effortPrediction: 1 })
       .lean()
       .exec()
+    const tasks = all.filter((t) => t.effortPrediction?.modelVersion === this.version)
+    const otherVersions: Record<string, number> = {}
+    for (const t of all) {
+      const v = t.effortPrediction?.modelVersion ?? "unknown"
+      if (v !== this.version) otherVersions[v] = (otherVersions[v] ?? 0) + 1
+    }
     const mean = (a: number[]) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null)
     const within2x = (pred: number, act: number) => pred > 0 && act / pred <= 2 && act / pred >= 0.5
     const agg = (rows: any[]) => {
@@ -148,6 +228,7 @@ export class EffortService implements OnModuleInit {
       modelVersion: this.version,
       ...total,
       by_mode: byMode,
+      excluded_other_model_versions: otherVersions,
       note: tasks.length < 30 ? "Менше 30 завершених задач: цифри орієнтовні, висновків про якість робити не можна." : undefined,
     }
   }

@@ -62,3 +62,25 @@ test("некоректна оцінка", () => {
   assert.throws(() => P.predict("x", -1))
   assert.throws(() => P.predict("x", 0))
 })
+
+// ---- модель з embeddings (TF-IDF + MiniLM, E1_text_avg): математика ядра перевіряється на готових embeddings із корпусу.
+// Паритет самого embedder-а (MiniLM у Node) цим тестом НЕ перевіряється - див. docs/EFFORT.md.
+const modelEmb = JSON.parse(fs.readFileSync(path.join(__dirname, "../models/effort-model.embeddings.json"), "utf8"))
+const goldenEmb = JSON.parse(fs.readFileSync(path.join(__dirname, "effort-golden-emb.json"), "utf8")).cases
+const PE = new TieredPredictor(modelEmb)
+
+test("embeddings-модель: паритет з Python на еталонних прикладах", () => {
+  assert.strictEqual(PE.needsEmbedding, true)
+  for (const c of goldenEmb) {
+    const o = PE.predict(c.text, c.estimate, c.history, c.person, c.embedding)
+    assert.strictEqual(o.mode, c.mode)
+    for (const k of ["p10", "p50", "p80", "p90"]) assert.ok(Math.abs(o[k] - c[k]) <= 1e-5 + 1e-5 * Math.abs(c[k]), `${k}: ${o[k]} vs ${c[k]}`)
+    assert.ok(Math.abs(PE.residual(c.text, 5, c.estimate, c.embedding) - c.residual) < 1e-5)
+  }
+})
+
+test("embeddings-модель без embedding кидає помилку; TF-IDF-модель embedding ігнорує", () => {
+  assert.throws(() => PE.predict("fix bug"))
+  assert.throws(() => PE.predict("fix bug", null, null, null, [1, 2, 3]))
+  assert.strictEqual(P.needsEmbedding, false)
+})

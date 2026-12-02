@@ -168,6 +168,43 @@ export const effortApi = {
   },
 }
 
+export interface PlanAssignment {
+  taskId: string; title: string; priority: number; dueDate: string | null; currentAssigneeId: string | null
+  assigneeId: string; assigneeName?: string; hours: number; plannedFinish: string; lateDays: number; fit: number; changed: boolean
+}
+export interface PlanResult {
+  boardId: string; generatedAt: string; startDate: string; horizonDays: number; scope: string; effortQuantile: string; modelVersion: string | null
+  assignments: PlanAssignment[]
+  unassigned: { taskId: string; title: string; priority: number; reason: string }[]
+  skipped: { taskId: string; title: string; reason: string }[]
+  members: { userId: string; name?: string; capacityHours: number; currentLoadHours: number; plannedHours: number; utilization: number }[]
+  metrics: Record<string, number>
+  objective: number; greedyObjective: number; solver: any; warnings: string[]
+}
+export interface MemberProfileDto {
+  userId: string; name: string; email: string; hasProfile: boolean
+  capacityHoursPerWeek: number; skills: { name: string; level: number }[]
+}
+
+export const planningApi = {
+  plan: async (data: { boardId: string; horizonDays?: number; scope?: "unassigned" | "all_open"; effortQuantile?: "p50" | "p80" }): Promise<PlanResult> => {
+    const response = await api.post("/planning/plan", data)
+    return response.data
+  },
+  apply: async (boardId: string, assignments: { taskId: string; assigneeId: string }[]): Promise<{ applied: string[]; failed: { taskId: string; error: string }[] }> => {
+    const response = await api.post("/planning/apply", { boardId, assignments })
+    return response.data
+  },
+  getProfiles: async (boardId: string): Promise<MemberProfileDto[]> => {
+    const response = await api.get(`/planning/profiles?boardId=${boardId}`)
+    return response.data
+  },
+  saveProfile: async (data: { boardId: string; userId: string; capacityHoursPerWeek: number; skills: { name: string; level: number }[] }) => {
+    const response = await api.put("/planning/profiles", data)
+    return response.data
+  },
+}
+
 export const boardMembersApi = {
   getBoardMembers: async (boardId: string) => {
     try {

@@ -112,11 +112,19 @@ export class TasksService {
       task.dueDate = updateTaskDto.dueDate
     }
 
-    const effortInputChanged =
+    let effortInputChanged =
         (updateTaskDto.title !== undefined) || (updateTaskDto.description !== undefined) || (updateTaskDto.estimateHours !== undefined)
 
     if (updateTaskDto.estimateHours !== undefined) {
       task.estimateHours = updateTaskDto.estimateHours
+    }
+
+    if (updateTaskDto.priority !== undefined) {
+      task.priority = updateTaskDto.priority
+    }
+
+    if (updateTaskDto.requiredSkills !== undefined) {
+      task.requiredSkills = updateTaskDto.requiredSkills.map((s) => ({ skill: s.skill.trim().toLowerCase(), minLevel: s.minLevel }))
     }
 
     if (updateTaskDto.actualHours !== undefined) {
@@ -149,6 +157,8 @@ export class TasksService {
     // }
 
     if (updateTaskDto.assigneeId !== undefined) {
+      // прогноз залежить від історії ВИКОНАВЦЯ: зміна виконавця незавершеної задачі потребує перерахунку
+      if (updateTaskDto.assigneeId !== (task.assigneeId?.toString() ?? undefined)) effortInputChanged = true
       if (updateTaskDto.assigneeId && updateTaskDto.assigneeId !== task.assigneeId?.toString()) {
         // Get board info for notification
         const column = await this.columnsService.findOne(task.columnId.toString(), userId)

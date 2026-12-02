@@ -33,6 +33,7 @@ import {
   IconUserPlus,
   IconTrash,
   IconLogout,
+  IconWand,
 } from "@tabler/icons-react"
 import { DragDropContext, Droppable, Draggable } from "react-beautiful-dnd"
 import { boardsApi, columnsApi, tasksApi, boardMembersApi } from "../services/api"
@@ -40,6 +41,7 @@ import { ColumnComponent } from "../components/ColumnComponent"
 import { TaskModal } from "../components/TaskModal"
 import { NotificationBell } from "../components/NotificationBell"
 import { PermissionManagementModal } from "../components/PermissionManagementModal"
+import { PlanAssignmentsModal } from "../components/PlanAssignmentsModal"
 
 interface Board {
   _id: string
@@ -83,6 +85,8 @@ interface Task {
   estimateHours?: number
   actualHours?: number
   completedAt?: string
+  priority?: number
+  requiredSkills?: { skill: string; minLevel: number }[]
 }
 
 interface BoardMember {
@@ -121,6 +125,7 @@ export const BoardPage: React.FC = () => {
   const [editBoardModalOpened, { open: openEditBoardModal, close: closeEditBoardModal }] = useDisclosure(false)
   const [shareBoardModalOpened, { open: openShareBoardModal, close: closeShareBoardModal }] = useDisclosure(false)
   const [permissionModalOpened, { open: openPermissionModal, close: closePermissionModal }] = useDisclosure(false)
+  const [planModalOpened, { open: openPlanModal, close: closePlanModal }] = useDisclosure(false)
 
   // Form states
   const [newColumnTitle, setNewColumnTitle] = useState("")
@@ -812,6 +817,9 @@ export const BoardPage: React.FC = () => {
                 </Popover.Dropdown>
               </Popover>
 
+              <Button leftSection={<IconWand size={16} />} variant="white" size="sm" onClick={openPlanModal}>
+                Plan assignments
+              </Button>
               {permissions.canEdit && (
               <Menu position="bottom-end" shadow="md">
                 <Menu.Target>
@@ -989,6 +997,15 @@ export const BoardPage: React.FC = () => {
             onDelete={handleDeleteTask}
             findMemberById={findMemberById}
             boardId={id}
+        />
+
+        <PlanAssignmentsModal
+            opened={planModalOpened}
+            onClose={closePlanModal}
+            boardId={id!}
+            canEdit={!!permissions.canEditTasks}
+            canManageMembers={!!permissions.canManageMembers}
+            onApplied={loadBoardData}
         />
 
         {/* Permission Management Modal - Only show if user is owner */}

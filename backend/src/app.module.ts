@@ -9,6 +9,7 @@ import { TasksModule } from "./tasks/tasks.module"
 import { NotificationsModule } from "./notifications/notifications.module"
 import {FilesModule} from "./files/files.module";
 import { EffortModule } from "./effort/effort.module"
+import { PlanningModule } from "./planning/planning.module"
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { EffortModule } from "./effort/effort.module"
     NotificationsModule,
     FilesModule,
     EffortModule,
+    PlanningModule,
   ],
 })
 export class AppModule {}

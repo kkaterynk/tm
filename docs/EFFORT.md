@@ -36,3 +36,9 @@ python ml/retrain.py --tasks effort-tasks.csv --out backend/models/effort-model.
 
 ## Тести
 `cd backend && npm run test:effort` — паритет TypeScript-інференсу з Python на 70 еталонних прикладах (включно з українським текстом, емодзі, порожнім і дуже довгим) + поведінка режимів, історії та валідації. Для Python-частини: `ml/effort_model` (копія `core/tiered_predictor` із дослідницького репозиторію, там 9 тестів).
+
+## Зміни (розподіл задач)
+- `TasksService.update`: зміна `assigneeId` тепер перераховує прогноз (прогноз залежить від історії виконавця).
+- `EffortService.evaluation()` враховує лише задачі з прогнозом поточної `modelVersion`; решту повертає як `excluded_other_model_versions`.
+- Опційна модель з ембедингами: `backend/models/effort-model.embeddings.json` (`EFFORT_MODEL_PATH`); вимагає `@xenova/transformers`, ідентичність ембедингів у Node не перевірена. За замовчуванням — TF-IDF (різниця MAE ≈ −0.46%, практично несуттєва).
+- Планувальник: див. `docs/PLANNING.md`.

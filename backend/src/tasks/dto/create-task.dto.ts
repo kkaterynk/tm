@@ -5,7 +5,9 @@ import {
   IsOptional,
   IsDateString,
   IsArray,
+  IsInt,
   IsNumber,
+  Max,
   Min,
   ValidateNested
 } from "class-validator"
@@ -34,6 +36,16 @@ class TaskAttachment {
 
   @IsString()
   uploadedBy: string
+}
+
+export class RequiredSkillDto {
+  @IsString()
+  skill: string
+
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  minLevel: number
 }
 
 export class CreateTaskDto {
@@ -73,6 +85,18 @@ export class CreateTaskDto {
   @ValidateNested({ each: true })
   @Type(() => TaskAttachment)
   attachments?: TaskAttachment[]
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(3)
+  priority?: number
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RequiredSkillDto)
+  requiredSkills?: RequiredSkillDto[]
 
   @IsOptional()
   @IsNumber()
