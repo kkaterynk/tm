@@ -29,10 +29,11 @@ def _qdict(resid):
 
 class TieredEffortPredictor:
     def __init__(self, raw_threshold: float = 8.0, history_k: float = 1.0, history_window: int | None = 30,
-                 history_gate: float = 8.0, huber_epsilon: float = 1.35, use_embeddings: bool = False,
+                 history_gate: float = 8.0, huber_epsilon: float = 1.35, use_embeddings: bool = False, person_k: float = 3.0,
                  inner_folds: int = 5, embedder=None):
         self.raw_threshold, self.history_k, self.history_window = raw_threshold, history_k, history_window
         self.history_gate, self.huber_epsilon, self.use_embeddings = history_gate, huber_epsilon, use_embeddings
+        self.person_k = person_k
         self.inner_folds, self.embedder = inner_folds, embedder
         self.tfidf: TfidfRidgeModel | None = None
         self.emb: EmbeddingRidgeModel | None = None
@@ -140,18 +141,26 @@ class TieredEffortPredictor:
         mu, _ = self._mu([text], None if estimate is None else [estimate], None if embedding is None else np.asarray(embedding)[None, :])
         return float(np.log1p(actual_hours) - mu[0])
 
-    def history_shift(self, history_residuals) -> float:
-        h = np.asarray(history_residuals if history_residuals is not None else [], float)
-        if h.size == 0:
-            return 0.0
-        if self.history_window:
-            h = h[-self.history_window:]
-        return float(len(h) / (len(h) + self.history_k) * np.median(h))
+    def _win(self, r):
+        h = np.asarray(r if r is not None else [], float)
+        return h[-self.history_window:] if (self.history_window and h.size) else h
 
-    def predict(self, texts, estimates=None, history_residuals=None, embeddings=None) -> dict:
+    def history_shift(self, history_residuals, person_residuals=None) -> float:
+        """Ієрархічна історія: δ = δ_команди + n_p/(n_p+person_k)·(медіана_виконавця − медіана_команди).
+        Без історії виконавця (або без нього) - лише командний зсув n/(n+k)·медіана. person_residuals - залишки задач ЦЬОГО виконавця
+        (підмножина history_residuals, хронологічно)."""
+        h = self._win(history_residuals)
+        team = float(len(h) / (len(h) + self.history_k) * np.median(h)) if h.size else 0.0
+        p = self._win(person_residuals)
+        if p.size == 0:
+            return team
+        dev = float(np.median(p)) - (float(np.median(h)) if h.size else 0.0)
+        return team + float(len(p) / (len(p) + self.person_k)) * dev
+
+    def predict(self, texts, estimates=None, history_residuals=None, embeddings=None, person_residuals=None) -> dict:
         texts = [str(t) for t in texts]
         mu, mode = self._mu(texts, estimates, embeddings)
-        delta = self.history_shift(history_residuals)
+        delta = self.history_shift(history_residuals, person_residuals)
         if delta:
             apply = np.expm1(mu) >= self.history_gate  # gate за ПРОГНОЗОМ, бо в text-режимі оцінки нема
             mu = mu + np.where(apply, delta, 0.0)
@@ -167,7 +176,7 @@ class TieredEffortPredictor:
     def to_dict(self) -> dict:
         return {"type": "TieredEffortPredictor", "version": 1, "transform": "log1p", "unit": "hours",
                 "params": {"raw_threshold": self.raw_threshold, "history_k": self.history_k, "history_window": self.history_window,
-                           "history_gate": self.history_gate, "huber_epsilon": self.huber_epsilon, "use_embeddings": self.use_embeddings},
+                           "history_gate": self.history_gate, "huber_epsilon": self.huber_epsilon, "use_embeddings": self.use_embeddings, "person_k": self.person_k},
                 "tfidf": self.tfidf.to_dict(), "emb": None if self.emb is None else self.emb.to_dict(),
                 "text_q50": self.text_q50, "q_text": self.q_text, "q_est_raw": self.q_est_raw, "q_est_text": self.q_est_text,
                 "stack": self.stack_, "n": self.n_}

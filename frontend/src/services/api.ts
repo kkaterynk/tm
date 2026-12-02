@@ -151,13 +151,14 @@ export interface EffortPrediction {
   p90: number
   historyShift: number
   historyN: number
+  personN: number
   textCoverage: number
   lowConfidence: boolean
   modelVersion: string
 }
 
 export const effortApi = {
-  predict: async (data: { title: string; description?: string; estimateHours?: number; boardId?: string }): Promise<EffortPrediction> => {
+  predict: async (data: { title: string; description?: string; estimateHours?: number; boardId?: string; assigneeId?: string }): Promise<EffortPrediction> => {
     const response = await api.post("/effort/predict", data)
     return response.data
   },

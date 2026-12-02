@@ -71,25 +71,35 @@ export class EffortService implements OnModuleInit {
     return [title, description].filter(Boolean).join("\n")
   }
 
-  /** Залишки (log1p) останніх завершених задач дошки, від найстарішої до найновішої. Лише з тієї ж версії моделі. */
-  async historyResiduals(boardId: string): Promise<number[]> {
+  /**
+   * Залишки (log1p) останніх завершених задач: team - усієї дошки, person - лише цього виконавця (за completedBy);
+   * від найстарішої до найновішої, окреме вікно 30 для кожного. Лише з тієї ж версії моделі.
+   * Залишок = log1p(факт) − μ без історії, збережений у момент прогнозу (effortPrediction.muLog).
+   */
+  async historyResiduals(boardId: string, assigneeId?: string): Promise<{ team: number[]; person: number[] }> {
     const cols = await this.columnModel.find({ boardId: new Types.ObjectId(boardId) }, { _id: 1 }).lean().exec()
-    if (cols.length === 0) return []
+    if (cols.length === 0) return { team: [], person: [] }
     const w = 30
-    const tasks = await this.taskModel
-      .find({
-        columnId: { $in: cols.map((c) => c._id) },
-        completedAt: { $ne: null },
-        actualHours: { $gt: 0 },
-        "effortPrediction.modelVersion": this.version,
-        "effortPrediction.muLog": { $type: "number" },
-      })
-      .sort({ completedAt: -1 })
-      .limit(w)
-      .select({ actualHours: 1, effortPrediction: 1 })
-      .lean()
-      .exec()
-    return tasks.reverse().map((t: any) => Math.log1p(t.actualHours) - t.effortPrediction.muLog)
+    const base = {
+      columnId: { $in: cols.map((c) => c._id) },
+      completedAt: { $ne: null },
+      actualHours: { $gt: 0 },
+      "effortPrediction.modelVersion": this.version,
+      "effortPrediction.muLog": { $type: "number" },
+    }
+    const fetch = async (extra: Record<string, any>) => {
+      const tasks = await this.taskModel
+        .find({ ...base, ...extra })
+        .sort({ completedAt: -1 })
+        .limit(w)
+        .select({ actualHours: 1, effortPrediction: 1 })
+        .lean()
+        .exec()
+      return tasks.reverse().map((t: any) => Math.log1p(t.actualHours) - t.effortPrediction.muLog)
+    }
+    const team = await fetch({})
+    const person = assigneeId && Types.ObjectId.isValid(assigneeId) ? await fetch({ completedBy: new Types.ObjectId(assigneeId) }) : []
+    return { team, person }
   }
 
   private ensure(): TieredPredictor {
@@ -97,10 +107,10 @@ export class EffortService implements OnModuleInit {
     return this.predictor
   }
 
-  async predict(input: { title: string; description?: string; estimateHours?: number | null }, boardId?: string): Promise<StoredPrediction> {
+  async predict(input: { title: string; description?: string; estimateHours?: number | null }, boardId?: string, assigneeId?: string): Promise<StoredPrediction> {
     const p = this.ensure()
-    const history = boardId ? await this.historyResiduals(boardId) : []
-    const out = p.predict(EffortService.textOf(input.title, input.description), input.estimateHours ?? null, history)
+    const h = boardId ? await this.historyResiduals(boardId, assigneeId) : { team: [], person: [] }
+    const out = p.predict(EffortService.textOf(input.title, input.description), input.estimateHours ?? null, h.team, h.person)
     return { ...out, modelVersion: this.version, predictedAt: new Date(), estimateUsed: input.estimateHours ?? null }
   }
 

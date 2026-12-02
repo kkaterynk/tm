@@ -168,6 +168,7 @@ export class TasksService {
     const currentColumn = await this.columnsService.findOne(task.columnId.toString(), userId)
     if (updateTaskDto.actualHours !== undefined && !task.completedAt && this.effortService.isDoneColumn(currentColumn)) {
       task.completedAt = new Date()
+      task.completedBy = task.assigneeId
     }
     // прогноз «заморожується» після завершення задачі - інакше тіньова оцінка якості була б нечесною
     if (effortInputChanged && !task.completedAt) {
@@ -211,9 +212,13 @@ export class TasksService {
       task.columnId = columnId as any
       // Завершення: потрапляння в колонку «готово» фіксує момент; вихід із неї - скидає
       if (this.effortService.isDoneColumn(targetColumn)) {
-        if (!task.completedAt) task.completedAt = new Date()
+        if (!task.completedAt) {
+          task.completedAt = new Date()
+          task.completedBy = task.assigneeId
+        }
       } else {
         task.completedAt = undefined
+        task.completedBy = undefined
       }
 
       // Get all tasks in the target column
@@ -296,6 +301,7 @@ export class TasksService {
       task.effortPrediction = await this.effortService.predict(
           { title: task.title, description: task.description, estimateHours: task.estimateHours },
           boardId,
+          task.assigneeId?.toString(),
       )
       task.markModified("effortPrediction")
       if (persist) await task.save()

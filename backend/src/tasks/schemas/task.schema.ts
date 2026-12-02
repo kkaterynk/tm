@@ -71,6 +71,10 @@ export class Task {
   @Prop({ type: Date })
   completedAt?: Date
 
+  /** Виконавець НА МОМЕНТ завершення (assigneeId може змінитись пізніше) - для історії по виконавцях */
+  @Prop({ type: Types.ObjectId })
+  completedBy?: Types.ObjectId
+
   /** Останній прогноз ML до завершення задачі (знімок для тіньової оцінки якості) */
   @Prop({ type: Object })
   effortPrediction?: Record<string, any>

@@ -15,7 +15,7 @@ type Quantiles = { p10: number; p50: number; p80: number; p90: number }
 export interface TieredModelJson {
   type: "TieredEffortPredictor"
   version: number
-  params: { raw_threshold: number; history_k: number; history_window: number | null; history_gate: number; use_embeddings: boolean }
+  params: { raw_threshold: number; history_k: number; history_window: number | null; history_gate: number; use_embeddings: boolean; person_k?: number }
   tfidf: TfidfRidgeJson
   emb: unknown | null
   text_q50: number
@@ -36,6 +36,8 @@ export interface EffortPrediction {
   muLog: number
   historyShift: number
   historyN: number
+  /** скільки завершених задач ЦЬОГО виконавця враховано (0 - лише командна історія) */
+  personN: number
   /** частка слів тексту, відомих моделі; низьке значення = текст прогнозу майже не впливає */
   textCoverage: number
   lowConfidence: boolean
@@ -68,14 +70,30 @@ export class TieredPredictor {
     return { mu: st.intercept + x0 * st.coef[0] + x1 * st.coef[1] + st.q50, mode: "estimate_text" }
   }
 
-  historyShift(residuals: number[] | undefined | null): number {
-    if (!residuals || residuals.length === 0) return 0
-    const w = this.m.params.history_window
-    const h = w ? residuals.slice(-w) : residuals
-    const s = [...h].sort((a, b) => a - b)
+  private static median(a: number[]): number {
+    const s = [...a].sort((x, y) => x - y)
     const mid = s.length >> 1
-    const median = s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
-    return (h.length / (h.length + this.m.params.history_k)) * median
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
+  }
+
+  private win(r: number[] | undefined | null): number[] {
+    if (!r || r.length === 0) return []
+    const w = this.m.params.history_window
+    return w ? r.slice(-w) : r
+  }
+
+  /**
+   * Ієрархічна історія: δ = δ_команди + n_p/(n_p+person_k)·(медіана_виконавця − медіана_команди).
+   * Без історії виконавця - лише командний зсув n/(n+k)·медіана. personResiduals - залишки ЦЬОГО виконавця (підмножина командних).
+   */
+  historyShift(teamResiduals: number[] | undefined | null, personResiduals?: number[] | null): number {
+    const h = this.win(teamResiduals)
+    const teamMed = h.length ? TieredPredictor.median(h) : 0
+    const team = h.length ? (h.length / (h.length + this.m.params.history_k)) * teamMed : 0
+    const p = this.win(personResiduals)
+    if (p.length === 0) return team
+    const k = this.m.params.person_k ?? 3
+    return team + (p.length / (p.length + k)) * (TieredPredictor.median(p) - teamMed)
   }
 
   /** Залишок завершеної задачі (log1p-простір), що додається до історії команди. */
@@ -83,9 +101,9 @@ export class TieredPredictor {
     return Math.log1p(actualHours) - this.mu(text, estimate).mu
   }
 
-  predict(text: string, estimate?: number | null, historyResiduals?: number[] | null): EffortPrediction {
+  predict(text: string, estimate?: number | null, historyResiduals?: number[] | null, personResiduals?: number[] | null): EffortPrediction {
     const { mu, mode } = this.mu(text, estimate)
-    const delta = this.historyShift(historyResiduals)
+    const delta = this.historyShift(historyResiduals, personResiduals)
     const applied = delta !== 0 && Math.expm1(mu) >= this.m.params.history_gate ? delta : 0
     const q = (mode === "text" ? this.m.q_text : mode === "estimate_raw" ? this.m.q_est_raw : this.m.q_est_text) ?? this.m.q_text
     const at = (k: keyof Quantiles) => Math.max(0, Math.expm1(mu + applied + q[k]))
@@ -99,6 +117,7 @@ export class TieredPredictor {
       muLog: mu,
       historyShift: applied,
       historyN: historyResiduals?.length ?? 0,
+      personN: personResiduals?.length ?? 0,
       textCoverage: coverage,
       // без оцінки виконавця прогноз цілком залежить від тексту: якщо модель його не «розуміє», це не прогноз
       lowConfidence: mode === "text" && coverage < MIN_COVERAGE,

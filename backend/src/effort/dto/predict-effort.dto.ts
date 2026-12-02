@@ -20,4 +20,9 @@ export class PredictEffortDto {
   @IsOptional()
   @IsMongoId()
   boardId?: string
+
+  /** Виконавець: якщо вказано, додатково враховується його власна історія (ієрархічно, зі стисканням до командної) */
+  @IsOptional()
+  @IsMongoId()
+  assigneeId?: string
 }

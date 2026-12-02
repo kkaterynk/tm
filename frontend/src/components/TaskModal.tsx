@@ -161,6 +161,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     description: editedDescription || undefined,
                     estimateHours: editedEstimate === "" ? undefined : Number(editedEstimate),
                     boardId,
+                    assigneeId: editedAssigneeId || undefined,
                 })
                 if (!cancelled) setPrediction(p)
             } catch {
@@ -171,7 +172,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             cancelled = true
             clearTimeout(timer)
         }
-    }, [opened, editedTitle, editedDescription, editedEstimate, boardId])
+    }, [opened, editedTitle, editedDescription, editedEstimate, editedAssigneeId, boardId])
 
     const assignee = editedAssigneeId ? findMemberById(editedAssigneeId) : undefined
     const isPastDue = editedDueDate ? editedDueDate < new Date() : false
@@ -519,7 +520,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                             {prediction.mode === "text" && "Based on task text only."}
                             {prediction.mode === "estimate_raw" && "Executor estimate used as is (small tasks)."}
                             {prediction.mode === "estimate_text" && "Executor estimate adjusted using the task text."}
-                            {prediction.historyN > 0 && ` Adapted to the team history (${prediction.historyN} completed tasks).`}
+                            {prediction.historyN > 0 && ` Adapted to team history (${prediction.historyN} completed tasks)`}
+                            {prediction.historyN > 0 && prediction.personN > 0 && ` and this assignee's history (${prediction.personN}).`}
+                            {prediction.historyN > 0 && prediction.personN === 0 && "."}
                         </Text>
                         {prediction.lowConfidence && (
                             <Text size="xs" mt={4}>

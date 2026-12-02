@@ -12,7 +12,7 @@ const P = new TieredPredictor(model)
 test("паритет з Python: режим, p10/p50/p80/p90 та залишок збігаються на еталонних прикладах", () => {
   let worst = 0
   for (const c of golden) {
-    const o = P.predict(c.text, c.estimate, c.history)
+    const o = P.predict(c.text, c.estimate, c.history, c.person)
     assert.strictEqual(o.mode, c.mode, `режим для: ${c.text.slice(0, 40)}`)
     for (const k of ["p10", "p50", "p80", "p90"]) {
       const err = Math.abs(o[k] - c[k]) / Math.max(1e-6, Math.abs(c[k]), 1e-3)
@@ -47,6 +47,15 @@ test("текст українською: модель його не бачить
   assert.ok(o.textCoverage < 0.3, `покриття ${o.textCoverage}`) // лише «JWT» латиницею впізнано
   assert.strictEqual(o.lowConfidence, true)
   assert.strictEqual(P.predict("Реалізувати авторизацію", 20).lowConfidence, false) // з оцінкою режим не text
+})
+
+test("історія виконавця: ієрархічне стискання", () => {
+  const team = [...Array(20).fill(0), ...Array(20).fill(0.6)]
+  const base = P.historyShift(team)
+  assert.strictEqual(P.historyShift(team, []), base)
+  assert.ok(P.historyShift(team, Array(15).fill(-0.5)) < base)
+  assert.ok(P.historyShift(team, Array(15).fill(1.0)) > P.historyShift(team, [1.0]))
+  assert.ok(P.historyShift(team, [1.0]) > base)
 })
 
 test("некоректна оцінка", () => {

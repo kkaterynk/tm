@@ -22,7 +22,7 @@ export class EffortController {
   @Post("predict")
   async predict(@Body() dto: PredictEffortDto, @Request() req: AuthenticatedRequest) {
     if (dto.boardId) await this.boardsService.findOne(dto.boardId, req.user.userId) // перевірка доступу до дошки
-    const prediction = await this.effortService.predict(dto, dto.boardId)
+    const prediction = await this.effortService.predict(dto, dto.boardId, dto.assigneeId)
     return { ...prediction, model: this.effortService.modelInfo }
   }
 
