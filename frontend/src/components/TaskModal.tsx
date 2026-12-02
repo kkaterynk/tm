@@ -561,8 +561,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                         </Text>
                         <Text size="xs" c="dimmed">
                             {prediction.mode === "text" && "Based on task text only."}
-                            {prediction.mode === "estimate_raw" && "Executor estimate used as is (small tasks)."}
-                            {prediction.mode === "estimate_text" && "Executor estimate adjusted using the task text."}
+                            {prediction.mode === "estimate_raw" && `Executor estimate used as is (estimates up to ${prediction.rawThreshold} h).`}
+                            {prediction.mode === "estimate_text" && `Executor estimate adjusted using the task text (estimates above ${prediction.rawThreshold} h).`}
                             {prediction.historyN > 0 && ` Adapted to team history (${prediction.historyN} completed tasks)`}
                             {prediction.historyN > 0 && prediction.personN > 0 && ` and this assignee's history (${prediction.personN}).`}
                             {prediction.historyN > 0 && prediction.personN === 0 && "."}

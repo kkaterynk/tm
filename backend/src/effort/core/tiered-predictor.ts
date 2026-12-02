@@ -41,6 +41,10 @@ export interface EffortPrediction {
   /** частка слів тексту, відомих моделі; низьке значення = текст прогнозу майже не впливає */
   textCoverage: number
   lowConfidence: boolean
+  /** поріг моделі, год: оцінка виконавця до цього значення береться як є (для підпису в інтерфейсі) */
+  rawThreshold: number
+  /** від якого прогнозу (p50, год) застосовується історія */
+  historyGate: number
 }
 
 const MIN_COVERAGE = 0.3
@@ -139,6 +143,8 @@ export class TieredPredictor {
       textCoverage: coverage,
       // без оцінки виконавця прогноз цілком залежить від тексту: якщо модель його не «розуміє», це не прогноз
       lowConfidence: mode === "text" && coverage < MIN_COVERAGE,
+      rawThreshold: this.m.params.raw_threshold,
+      historyGate: this.m.params.history_gate,
     }
   }
 }

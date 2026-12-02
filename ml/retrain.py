@@ -25,7 +25,7 @@ def main():
     ap.add_argument("--tasks", required=True)
     ap.add_argument("--out", default="backend/models/effort-model.json")
     ap.add_argument("--pool-corpus")
-    ap.add_argument("--raw-threshold", type=float, default=8.0, help="executor estimates <= this many hours are used as-is (rule E1); default 8, see docs/EFFORT.md")
+    ap.add_argument("--raw-threshold", type=float, default=4.0, help="executor estimates <= this many hours are used as-is (rule E1); default 4, see docs/EFFORT.md")
     a = ap.parse_args()
 
     df = pd.read_csv(a.tasks).dropna(subset=["actual_hours"])

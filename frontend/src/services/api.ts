@@ -154,6 +154,8 @@ export interface EffortPrediction {
   personN: number
   textCoverage: number
   lowConfidence: boolean
+  rawThreshold: number
+  historyGate: number
   modelVersion: string
 }
 

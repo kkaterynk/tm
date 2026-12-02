@@ -28,7 +28,7 @@ def _qdict(resid):
 
 
 class TieredEffortPredictor:
-    def __init__(self, raw_threshold: float = 8.0, history_k: float = 1.0, history_window: int | None = 30,
+    def __init__(self, raw_threshold: float = 4.0, history_k: float = 1.0, history_window: int | None = 30,
                  history_gate: float = 4.0, huber_epsilon: float = 1.35, use_embeddings: bool = False, person_k: float = 3.0,
                  inner_folds: int = 5, embedder=None):
         self.raw_threshold, self.history_k, self.history_window = raw_threshold, history_k, history_window
